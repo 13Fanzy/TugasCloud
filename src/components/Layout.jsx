@@ -1,15 +1,25 @@
 import React from 'react';
-import { BookOpen, LayoutDashboard, LogOut, Library, Menu, X } from 'lucide-react';
+import { BookOpen, LayoutDashboard, LogOut, Library, Menu, X, ClipboardList, User } from 'lucide-react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 
 const Layout = ({ children }) => {
     const navigate = useNavigate();
+    const { user, logout } = useAuth();
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+    const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-    const handleLogout = () => {
-        // TODO: Implement Firebase logout logic here
-        navigate('/login');
+    const handleLogout = async () => {
+        setIsLoggingOut(true);
+        try {
+            await logout();
+            navigate('/login');
+        } catch (error) {
+            console.error('Logout error:', error);
+        } finally {
+            setIsLoggingOut(false);
+        }
     };
 
     const toggleMobileMenu = () => {
@@ -17,7 +27,7 @@ const Layout = ({ children }) => {
     };
 
     return (
-        <div className="flex min-h-screen bg-gray-50 font-sans text-gray-900">
+        <div className="flex h-screen bg-gray-50 font-sans text-gray-900 overflow-hidden">
             {/* Mobile Menu Button */}
             <button
                 onClick={toggleMobileMenu}
@@ -28,11 +38,11 @@ const Layout = ({ children }) => {
 
             {/* Sidebar */}
             <aside className={`
-        fixed md:static inset-y-0 left-0 z-40
-        w-64 bg-white border-r border-gray-200 
+        fixed md:sticky md:top-0 inset-y-0 left-0 z-40
+        w-64 h-screen bg-white border-r border-gray-200 
         transform transition-transform duration-300 ease-in-out
         ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'}
-        md:translate-x-0 md:flex flex-col
+        md:translate-x-0 flex flex-col shrink-0
       `}>
                 <div className="p-6 border-b border-gray-100">
                     <h1 className="text-xl font-bold flex items-center gap-2">
@@ -50,6 +60,12 @@ const Layout = ({ children }) => {
                         onClick={() => setIsMobileMenuOpen(false)}
                     />
                     <SidebarItem
+                        icon={<ClipboardList size={20} />}
+                        text="Peminjaman"
+                        to="/peminjaman"
+                        onClick={() => setIsMobileMenuOpen(false)}
+                    />
+                    <SidebarItem
                         icon={<Library size={20} />}
                         text="Stok Buku"
                         to="/stok"
@@ -57,13 +73,38 @@ const Layout = ({ children }) => {
                     />
                 </nav>
 
-                <div className="p-4 border-t border-gray-100">
+                {/* User Info & Logout */}
+                <div className="p-4 border-t border-gray-100 space-y-3">
+                    {/* User Info */}
+                    {user && (
+                        <div className="flex items-center gap-3 px-3 py-2 bg-gray-50 rounded-lg">
+                            <div className="w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center text-white text-sm font-medium">
+                                {user.email?.charAt(0).toUpperCase() || <User size={16} />}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                                <p className="text-xs text-gray-500">Masuk sebagai</p>
+                                <p className="text-sm font-medium text-gray-900 truncate">{user.email}</p>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Logout Button */}
                     <button
                         onClick={handleLogout}
-                        className="flex items-center gap-3 w-full px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 rounded-md transition"
+                        disabled={isLoggingOut}
+                        className="flex items-center gap-3 w-full px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 rounded-md transition disabled:opacity-50"
                     >
-                        <LogOut size={18} />
-                        Logout
+                        {isLoggingOut ? (
+                            <>
+                                <span className="w-4 h-4 border-2 border-red-600 border-t-transparent rounded-full animate-spin"></span>
+                                Keluar...
+                            </>
+                        ) : (
+                            <>
+                                <LogOut size={18} />
+                                Logout
+                            </>
+                        )}
                     </button>
                 </div>
             </aside>
@@ -77,7 +118,7 @@ const Layout = ({ children }) => {
             )}
 
             {/* Main Content */}
-            <main className="flex-1 p-4 md:p-8 overflow-y-auto md:ml-0">
+            <main className="flex-1 p-4 md:p-8 overflow-y-auto h-screen">
                 {children}
             </main>
         </div>

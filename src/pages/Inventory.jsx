@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { Plus, Search } from 'lucide-react';
+import StokBukuModal from '../components/StokBukuModal';
 
 const Inventory = () => {
     const [searchTerm, setSearchTerm] = useState('');
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [editingBook, setEditingBook] = useState(null);
 
     // Dummy Data Stok
     const books = [
@@ -20,6 +23,47 @@ const Inventory = () => {
         book.kode.toLowerCase().includes(searchTerm.toLowerCase())
     );
 
+    // Handle tambah buku baru
+    const handleAddBook = (data) => {
+        console.log('Tambah Buku Baru:', data);
+        // TODO: Tambahkan logika untuk menyimpan data ke database/state
+        alert('Buku berhasil ditambahkan!');
+    };
+
+    // Handle edit buku
+    const handleEditBook = (data) => {
+        console.log('Edit Buku:', data);
+        // TODO: Tambahkan logika untuk update data ke database/state
+        alert('Buku berhasil diperbarui!');
+    };
+
+    // Handle submit dari modal (tambah atau edit)
+    const handleSubmit = (data) => {
+        if (editingBook) {
+            handleEditBook(data);
+        } else {
+            handleAddBook(data);
+        }
+    };
+
+    // Buka modal untuk tambah buku
+    const openAddModal = () => {
+        setEditingBook(null);
+        setIsModalOpen(true);
+    };
+
+    // Buka modal untuk edit buku
+    const openEditModal = (book) => {
+        setEditingBook(book);
+        setIsModalOpen(true);
+    };
+
+    // Tutup modal
+    const closeModal = () => {
+        setIsModalOpen(false);
+        setEditingBook(null);
+    };
+
     return (
         <>
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 pt-8 md:pt-0">
@@ -27,7 +71,10 @@ const Inventory = () => {
                     <h2 className="text-2xl font-bold tracking-tight">Stok Buku</h2>
                     <p className="text-gray-500 text-sm">Kelola inventaris buku perpustakaan.</p>
                 </div>
-                <button className="bg-white border border-gray-300 text-gray-700 px-4 py-2 rounded-md text-sm font-medium hover:bg-gray-50 transition shadow-sm flex items-center gap-2">
+                <button
+                    onClick={openAddModal}
+                    className="bg-black hover:bg-gray-800 border border-gray-300 text-white px-4 py-2 rounded-md text-sm font-medium hover:bg-gray-50 transition shadow-sm flex items-center gap-2"
+                >
                     <Plus size={16} /> Tambah Buku Baru
                 </button>
             </div>
@@ -57,15 +104,18 @@ const Inventory = () => {
                                     <p className="text-xs text-gray-500 mt-1">Kode: {book.kode}</p>
                                 </div>
                                 <span className={`text-xs font-bold px-2 py-1 rounded ml-2 whitespace-nowrap ${book.stok > 0
-                                        ? 'bg-green-100 text-green-700'
-                                        : 'bg-red-100 text-red-700'
+                                    ? 'bg-green-100 text-green-700'
+                                    : 'bg-red-100 text-red-700'
                                     }`}>
                                     {book.stok > 0 ? `${book.stok} Tersedia` : 'Habis'}
                                 </span>
                             </div>
                             <div className="mt-4 pt-4 border-t border-gray-100 text-sm text-gray-600 flex justify-between items-center">
                                 <span>📍 {book.lokasi}</span>
-                                <button className="text-blue-600 text-xs font-medium hover:underline">
+                                <button
+                                    onClick={() => openEditModal(book)}
+                                    className="text-blue-600 text-xs font-medium hover:underline"
+                                >
                                     Edit
                                 </button>
                             </div>
@@ -77,6 +127,14 @@ const Inventory = () => {
                     </div>
                 )}
             </div>
+
+            {/* Modal Tambah/Edit Buku */}
+            <StokBukuModal
+                isOpen={isModalOpen}
+                onClose={closeModal}
+                onSubmit={handleSubmit}
+                editData={editingBook}
+            />
         </>
     );
 };
