@@ -1,40 +1,105 @@
-import React, { useState } from 'react';
-import { Plus, Search } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Plus, Search, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 import StokBukuModal from '../components/StokBukuModal';
+import { getAllStokBuku, addStokBuku, updateStokBuku, deleteStokBuku, toggleStatusBuku } from '../lib/stokBukuService';
+import { useAuth } from '../context/AuthContext';
 
 const Inventory = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingBook, setEditingBook] = useState(null);
+    const [books, setBooks] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [submitting, setSubmitting] = useState(false);
 
-    // Dummy Data Stok
-    const books = [
-        { id: 1, judul: "Clean Code", kode: "B001", stok: 5, lokasi: "Rak A1" },
-        { id: 2, judul: "The Pragmatic Programmer", kode: "B002", stok: 2, lokasi: "Rak B3" },
-        { id: 3, judul: "Introduction to Cloud Computing", kode: "B003", stok: 0, lokasi: "Rak C1" },
-        { id: 4, judul: "Laskar Pelangi", kode: "B004", stok: 3, lokasi: "Rak A2" },
-        { id: 5, judul: "React for Dummies", kode: "B005", stok: 1, lokasi: "Rak B1" },
-        { id: 6, judul: "Filosofi Teras", kode: "B006", stok: 4, lokasi: "Rak C2" },
-    ];
+    const { user } = useAuth();
 
-    // Filter buku berdasarkan pencarian
-    const filteredBooks = books.filter(book =>
-        book.judul.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        book.kode.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+    // Fetch data dari Firebase
+    const fetchBooks = async () => {
+        setLoading(true);
+        const result = await getAllStokBuku();
+        if (result.success) {
+            setBooks(result.data);
+        } else {
+            toast.error('Gagal memuat data buku: ' + result.error);
+        }
+        setLoading(false);
+    };
+
+    useEffect(() => {
+        fetchBooks();
+    }, []);
+
+    // Filter buku berdasarkan pencarian (case-insensitive)
+    const filteredBooks = books.filter(book => {
+        const searchLower = searchTerm.toLowerCase();
+        const judul = (book.judul || '').toLowerCase();
+        const kodeBuku = (book.kode_buku || '').toLowerCase();
+        return judul.includes(searchLower) || kodeBuku.includes(searchLower);
+    });
 
     // Handle tambah buku baru
-    const handleAddBook = (data) => {
-        console.log('Tambah Buku Baru:', data);
-        // TODO: Tambahkan logika untuk menyimpan data ke database/state
-        alert('Buku berhasil ditambahkan!');
+    const handleAddBook = async (data) => {
+        setSubmitting(true);
+        const result = await addStokBuku(data, user?.email);
+        if (result.success) {
+            toast.success('Buku berhasil ditambahkan!');
+            closeModal();
+            fetchBooks(); // Refresh data
+        } else {
+            toast.error('Gagal menambahkan buku: ' + result.error);
+        }
+        setSubmitting(false);
     };
 
     // Handle edit buku
-    const handleEditBook = (data) => {
-        console.log('Edit Buku:', data);
-        // TODO: Tambahkan logika untuk update data ke database/state
-        alert('Buku berhasil diperbarui!');
+    const handleEditBook = async (data) => {
+        setSubmitting(true);
+        const result = await updateStokBuku(data.id, data, user?.email);
+        if (result.success) {
+            toast.success('Buku berhasil diperbarui!');
+            closeModal();
+            fetchBooks(); // Refresh data
+        } else {
+            toast.error('Gagal memperbarui buku: ' + result.error);
+        }
+        setSubmitting(false);
+    };
+
+    // Handle delete buku
+    const handleDeleteBook = async (id) => {
+        setSubmitting(true);
+        const result = await deleteStokBuku(id);
+        if (result.success) {
+            toast.success('Buku berhasil dihapus!');
+            closeModal();
+            fetchBooks(); // Refresh data
+        } else {
+            toast.error('Gagal menghapus buku: ' + result.error);
+        }
+        setSubmitting(false);
+    };
+
+    // Handle toggle status buku
+    const handleToggleStatus = async (id, currentStatus) => {
+        setSubmitting(true);
+        const result = await toggleStatusBuku(id, currentStatus, user?.email);
+        if (result.success) {
+            const statusText = result.newStatus === 'aktif' ? 'diaktifkan' : 'dinonaktifkan';
+            toast.success(`Buku berhasil ${statusText}!`);
+            // Update local state for immediate UI feedback
+            setBooks(prev => prev.map(book =>
+                book.id === id ? { ...book, status: result.newStatus } : book
+            ));
+            // Also update editingBook if it's the same book
+            if (editingBook && editingBook.id === id) {
+                setEditingBook(prev => ({ ...prev, status: result.newStatus }));
+            }
+        } else {
+            toast.error('Gagal mengubah status buku: ' + result.error);
+        }
+        setSubmitting(false);
     };
 
     // Handle submit dari modal (tambah atau edit)
@@ -93,47 +158,73 @@ const Inventory = () => {
                 </div>
             </div>
 
-            {/* Books Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filteredBooks.length > 0 ? (
-                    filteredBooks.map((book) => (
-                        <div key={book.id} className="border border-gray-200 rounded-lg p-5 bg-white hover:shadow-md transition">
-                            <div className="flex justify-between items-start">
-                                <div className="flex-1 min-w-0">
-                                    <h3 className="font-semibold text-gray-900 truncate">{book.judul}</h3>
-                                    <p className="text-xs text-gray-500 mt-1">Kode: {book.kode}</p>
-                                </div>
-                                <span className={`text-xs font-bold px-2 py-1 rounded ml-2 whitespace-nowrap ${book.stok > 0
-                                    ? 'bg-green-100 text-green-700'
-                                    : 'bg-red-100 text-red-700'
-                                    }`}>
-                                    {book.stok > 0 ? `${book.stok} Tersedia` : 'Habis'}
-                                </span>
-                            </div>
-                            <div className="mt-4 pt-4 border-t border-gray-100 text-sm text-gray-600 flex justify-between items-center">
-                                <span>📍 {book.lokasi}</span>
-                                <button
-                                    onClick={() => openEditModal(book)}
-                                    className="text-blue-600 text-xs font-medium hover:underline"
+            {/* Loading State */}
+            {loading ? (
+                <div className="flex justify-center items-center py-12">
+                    <Loader2 className="h-8 w-8 animate-spin text-gray-500" />
+                    <span className="ml-2 text-gray-500">Memuat data...</span>
+                </div>
+            ) : (
+                /* Books Grid */
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {filteredBooks.length > 0 ? (
+                        filteredBooks.map((book) => {
+                            const isActive = (book.status || 'aktif') === 'aktif';
+                            return (
+                                <div
+                                    key={book.id}
+                                    className={`border rounded-lg p-5 bg-white hover:shadow-md transition ${isActive ? 'border-gray-200' : 'border-gray-300 opacity-60'
+                                        }`}
                                 >
-                                    Edit
-                                </button>
-                            </div>
+                                    <div className="flex justify-between items-start">
+                                        <div className="flex-1 min-w-0">
+                                            <div className="flex items-center gap-2">
+                                                <h3 className="font-semibold text-gray-900 truncate">{book.judul}</h3>
+                                                {!isActive && (
+                                                    <span className="text-xs bg-gray-200 text-gray-600 px-2 py-0.5 rounded">
+                                                        Nonaktif
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className="text-xs text-gray-500 mt-1">Kode: {book.kode_buku}</p>
+                                        </div>
+                                        <span className={`text-xs font-bold px-2 py-1 rounded ml-2 whitespace-nowrap ${book.stok_tersedia > 0
+                                            ? 'bg-green-100 text-green-700'
+                                            : 'bg-red-100 text-red-700'
+                                            }`}>
+                                            {book.stok_tersedia > 0 ? `${book.stok_tersedia}/${book.stok_total} Tersedia` : 'Habis'}
+                                        </span>
+                                    </div>
+                                    <div className="mt-4 pt-4 border-t border-gray-100 text-sm text-gray-600 flex justify-between items-center">
+                                        <span>📍 {book.lokasi}</span>
+                                        <button
+                                            onClick={() => openEditModal(book)}
+                                            className="text-blue-600 text-xs font-medium hover:underline"
+                                        >
+                                            Edit
+                                        </button>
+                                    </div>
+                                </div>
+                            );
+                        })
+                    ) : (
+                        <div className="col-span-full text-center py-12 text-gray-500">
+                            <p>Tidak ada buku yang ditemukan.</p>
                         </div>
-                    ))
-                ) : (
-                    <div className="col-span-full text-center py-12 text-gray-500">
-                        <p>Tidak ada buku yang ditemukan.</p>
-                    </div>
-                )}
-            </div>
+                    )}
+                </div>
+            )}
 
             {/* Modal Tambah/Edit Buku */}
             <StokBukuModal
                 isOpen={isModalOpen}
                 onClose={closeModal}
                 onSubmit={handleSubmit}
+                onDelete={handleDeleteBook}
+                onToggleStatus={handleToggleStatus}
                 editData={editingBook}
+                existingBooks={books}
+                isLoading={submitting}
             />
         </>
     );

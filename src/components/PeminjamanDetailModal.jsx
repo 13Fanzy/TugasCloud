@@ -1,13 +1,42 @@
 import React from 'react';
-import { BookOpen, User, Calendar, Clock, Shield, CalendarCheck, CheckCircle, AlertCircle, Hourglass } from 'lucide-react';
+import { BookOpen, Calendar, Clock, Shield, CalendarCheck, CheckCircle, AlertCircle, Hourglass, RotateCcw } from 'lucide-react';
 import {
     Dialog,
     DialogContent,
 } from './ui/dialog';
 import { Button } from './ui/button';
 
-const PeminjamanDetailModal = ({ isOpen, onClose, data }) => {
+const PeminjamanDetailModal = ({ isOpen, onClose, data, onKembalikan, isSubmitting = false }) => {
     if (!data) return null;
+
+    // Cek apakah buku sudah dikembalikan (status di database = 'Kembali')
+    const sudahDikembalikan = data.status === 'Kembali';
+
+    // Cek apakah terlambat (untuk tampilan saat belum kembali)
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const jatuhTempo = new Date(data.tglKembali);
+    jatuhTempo.setHours(0, 0, 0, 0);
+    const isTerlambatBelumKembali = today > jatuhTempo && !sudahDikembalikan;
+
+    // Cek apakah dikembalikan telat (tanggal pengembalian > jatuh tempo)
+    const isDikembalikanTelat = () => {
+        if (!sudahDikembalikan || !data.tglDikembalikan) return false;
+        const tglDikembalikan = new Date(data.tglDikembalikan);
+        tglDikembalikan.setHours(0, 0, 0, 0);
+        return tglDikembalikan > jatuhTempo;
+    };
+
+    // Dapatkan status tampilan (berbeda dari status database)
+    const getDisplayStatus = () => {
+        if (sudahDikembalikan) {
+            return isDikembalikanTelat() ? 'DikembalikanTelat' : 'Kembali';
+        }
+        if (isTerlambatBelumKembali) return 'Terlambat';
+        return 'Dipinjam';
+    };
+
+    const displayStatus = getDisplayStatus();
 
     // Fungsi untuk menghitung durasi dalam hari
     const hitungDurasi = (tglPinjam, tglKembali) => {
@@ -18,53 +47,56 @@ const PeminjamanDetailModal = ({ isOpen, onClose, data }) => {
         return diffDays;
     };
 
-    // Format tanggal ke format Indonesia
-    const formatTanggal = (tanggal) => {
-        const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
-        return new Date(tanggal).toLocaleDateString('id-ID', options);
-    };
-
     // Format tanggal singkat
     const formatTanggalSingkat = (tanggal) => {
         const options = { day: 'numeric', month: 'short', year: 'numeric' };
         return new Date(tanggal).toLocaleDateString('id-ID', options);
     };
 
-    // Status config
+    // Status config untuk tampilan
     const getStatusConfig = (status) => {
         switch (status) {
             case 'Dipinjam':
                 return {
-                    bg: 'bg-gradient-to-r from-yellow-400 to-orange-400',
-                    text: 'text-white',
-                    icon: <Hourglass size={16} />,
-                    label: 'Sedang Dipinjam'
+                    icon: <Hourglass size={14} />,
+                    label: 'Sedang Dipinjam',
+                    style: 'bg-yellow-50 text-yellow-700 border-yellow-200'
                 };
             case 'Terlambat':
                 return {
-                    bg: 'bg-gradient-to-r from-red-500 to-rose-500',
-                    text: 'text-white',
-                    icon: <AlertCircle size={16} />,
-                    label: 'Terlambat'
+                    icon: <AlertCircle size={14} />,
+                    label: 'Terlambat',
+                    style: 'bg-red-50 text-red-700 border-red-200'
+                };
+            case 'DikembalikanTelat':
+                return {
+                    icon: <AlertCircle size={14} />,
+                    label: 'Dikembalikan (Telat)',
+                    style: 'bg-orange-50 text-orange-700 border-orange-200'
                 };
             case 'Kembali':
                 return {
-                    bg: 'bg-gradient-to-r from-green-500 to-emerald-500',
-                    text: 'text-white',
-                    icon: <CheckCircle size={16} />,
-                    label: 'Sudah Dikembalikan'
+                    icon: <CheckCircle size={14} />,
+                    label: 'Dikembalikan',
+                    style: 'bg-green-50 text-green-700 border-green-200'
                 };
             default:
                 return {
-                    bg: 'bg-gray-500',
-                    text: 'text-white',
                     icon: null,
-                    label: status
+                    label: status,
+                    style: 'bg-gray-50 text-gray-700 border-gray-200'
                 };
         }
     };
 
-    const statusConfig = getStatusConfig(data.status);
+    // Handle kembalikan
+    const handleKembalikan = () => {
+        if (onKembalikan) {
+            onKembalikan(data);
+        }
+    };
+
+    const statusConfig = getStatusConfig(displayStatus);
     const durasi = hitungDurasi(data.tgl, data.tglKembali);
 
     return (
@@ -72,22 +104,19 @@ const PeminjamanDetailModal = ({ isOpen, onClose, data }) => {
             <DialogContent className="sm:max-w-md p-0 overflow-hidden">
                 {/* Header Minimalis */}
                 <div className="p-6 border-b border-gray-100">
-                    <div className="flex items-start justify-between">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                         <div className="flex-1">
                             <div className="flex items-center gap-2 text-gray-400 text-xs uppercase tracking-wider mb-2">
                                 <BookOpen size={14} />
                                 <span>Judul Buku</span>
                             </div>
                             <h2 className="text-xl font-bold text-gray-900 leading-tight">{data.judul}</h2>
+                            {data.kode_buku && (
+                                <p className="text-sm text-gray-500 mt-1">Kode: {data.kode_buku}</p>
+                            )}
                         </div>
-                    </div>
-
-                    {/* Status Badge */}
-                    <div className="mt-4">
-                        <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium border ${data.status === 'Dipinjam' ? 'bg-yellow-50 text-yellow-700 border-yellow-200' :
-                                data.status === 'Terlambat' ? 'bg-red-50 text-red-700 border-red-200' :
-                                    'bg-green-50 text-green-700 border-green-200'
-                            }`}>
+                        {/* Status Badge - sejajar dengan judul di desktop */}
+                        <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border shrink-0 self-start sm:self-center ${statusConfig.style}`}>
                             {statusConfig.icon}
                             {statusConfig.label}
                         </span>
@@ -120,8 +149,8 @@ const PeminjamanDetailModal = ({ isOpen, onClose, data }) => {
                             </div>
 
                             {/* Jatuh Tempo */}
-                            <div className="relative p-4 bg-orange-50 rounded-xl border border-orange-100">
-                                <div className="flex items-center gap-2 text-orange-600 mb-2">
+                            <div className={`relative p-4 rounded-xl border ${isTerlambatBelumKembali ? 'bg-red-50 border-red-200' : 'bg-orange-50 border-orange-100'}`}>
+                                <div className={`flex items-center gap-2 mb-2 ${isTerlambatBelumKembali ? 'text-red-600' : 'text-orange-600'}`}>
                                     <Clock size={16} />
                                     <span className="text-xs uppercase tracking-wide font-medium">Jatuh Tempo</span>
                                 </div>
@@ -149,16 +178,37 @@ const PeminjamanDetailModal = ({ isOpen, onClose, data }) => {
                         </div>
 
                         {/* Tanggal Pengembalian */}
-                        <div className={`p-4 rounded-xl ${data.status === 'Kembali' ? 'bg-green-50' : 'bg-gray-50'}`}>
-                            <div className={`flex items-center gap-2 mb-2 ${data.status === 'Kembali' ? 'text-green-600' : 'text-gray-500'}`}>
+                        <div className={`p-4 rounded-xl ${sudahDikembalikan ? 'bg-green-50' : 'bg-gray-50'}`}>
+                            <div className={`flex items-center gap-2 mb-2 ${sudahDikembalikan ? 'text-green-600' : 'text-gray-500'}`}>
                                 <CalendarCheck size={16} />
                                 <span className="text-xs uppercase tracking-wide">Dikembalikan</span>
                             </div>
-                            <p className={`font-semibold ${data.status === 'Kembali' ? 'text-green-700' : 'text-gray-400'}`}>
-                                {data.status === 'Kembali' ? formatTanggalSingkat(data.tglKembali) : 'Belum dikembalikan'}
+                            <p className={`font-semibold ${sudahDikembalikan ? 'text-green-700' : 'text-gray-400'}`}>
+                                {sudahDikembalikan ? formatTanggalSingkat(data.tglDikembalikan || new Date()) : 'Belum dikembalikan'}
                             </p>
                         </div>
                     </div>
+
+                    {/* Tombol Pengembalian - hanya tampil jika belum dikembalikan */}
+                    {!sudahDikembalikan && onKembalikan && (
+                        <Button
+                            onClick={handleKembalikan}
+                            disabled={isSubmitting}
+                            className="w-full bg-green-600 hover:bg-green-700"
+                        >
+                            {isSubmitting ? (
+                                <>
+                                    <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
+                                    Memproses...
+                                </>
+                            ) : (
+                                <>
+                                    <RotateCcw size={16} />
+                                    Kembalikan Buku
+                                </>
+                            )}
+                        </Button>
+                    )}
                 </div>
 
                 {/* Footer */}

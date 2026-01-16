@@ -10,14 +10,24 @@ const ProtectedRoute = ({ children }) => {
 
     // Check token expiry and show toast
     useEffect(() => {
-        if (!loading && (!user || isTokenExpired()) && !hasShownToast.current) {
-            hasShownToast.current = true;
-
+        if (!loading && !hasShownToast.current) {
+            // User is not authenticated
             if (!user) {
-                toast.error('Silakan login terlebih dahulu', {
-                    description: 'Anda harus login untuk mengakses halaman ini.',
-                });
+                hasShownToast.current = true;
+                // Check if there was a previous session (token exists in localStorage but expired)
+                const hadPreviousSession = localStorage.getItem('tokenExpiry') !== null;
+
+                if (hadPreviousSession) {
+                    toast.warning('Sesi Anda telah berakhir', {
+                        description: 'Token autentikasi telah kadaluarsa. Silakan login kembali.',
+                    });
+                } else {
+                    toast.error('Silakan login terlebih dahulu', {
+                        description: 'Anda harus login untuk mengakses halaman ini.',
+                    });
+                }
             } else if (isTokenExpired()) {
+                hasShownToast.current = true;
                 toast.warning('Sesi Anda telah berakhir', {
                     description: 'Token autentikasi telah kadaluarsa. Silakan login kembali.',
                 });

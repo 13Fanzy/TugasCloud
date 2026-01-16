@@ -1,44 +1,72 @@
 import React, { useEffect, useState } from 'react';
 import { BookOpen, BookCheck, Clock, AlertTriangle, Library } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
+import { getAllPeminjaman } from '../lib/peminjamanService';
+import { getAllStokBuku } from '../lib/stokBukuService';
 
 const Dashboard = () => {
     const [quote, setQuote] = useState({ content: "Loading quote...", author: "" });
+    const [peminjamanData, setPeminjamanData] = useState([]);
+    const [bukuData, setBukuData] = useState([]);
+    const [isLoading, setIsLoading] = useState(true);
 
-    // Mengambil Quote dari API (Wajib Tugas)
+    // Mengambil Quote dari API
     useEffect(() => {
-        fetch('https://quotes.liupurnomo.com/')
+        fetch('/api/quotes/random')
             .then(res => res.json())
-            .then(data => setQuote({ content: data.quote, author: data.author || 'Unknown' }))
-            .catch(err => setQuote({ content: "Gagal memuat kutipan.", author: "-" }));
+            .then(response => {
+                if (response.status === 'SUCCESS' && response.data) {
+                    setQuote({
+                        content: response.data.text,
+                        author: response.data.author || 'Unknown'
+                    });
+                } else {
+                    setQuote({ content: "Gagal memuat kutipan.", author: "-" });
+                }
+            })
+            .catch(err => {
+                console.error("Error:", err);
+                setQuote({ content: "Gagal memuat kutipan.", author: "-" });
+            });
     }, []);
 
-    // Dummy Data Peminjaman untuk statistik
-    const peminjamanData = [
-        { id: 1, status: "Dipinjam" },
-        { id: 2, status: "Terlambat" },
-        { id: 3, status: "Kembali" },
-        { id: 4, status: "Dipinjam" },
-        { id: 5, status: "Kembali" },
-        { id: 6, status: "Dipinjam" },
-        { id: 7, status: "Terlambat" },
-        { id: 8, status: "Kembali" },
-    ];
+    // Fetch data peminjaman dan stok buku dari Firebase
+    useEffect(() => {
+        const fetchData = async () => {
+            setIsLoading(true);
 
-    // Dummy Data Stok Buku
-    const bukuData = [
-        { id: 1, stok: 5 },
-        { id: 2, stok: 2 },
-        { id: 3, stok: 0 },
-        { id: 4, stok: 3 },
-        { id: 5, stok: 1 },
-        { id: 6, stok: 4 },
-    ];
+            // Fetch peminjaman
+            const peminjamanResult = await getAllPeminjaman();
+            if (peminjamanResult.success) {
+                setPeminjamanData(peminjamanResult.data);
+            }
+
+            // Fetch stok buku
+            const bukuResult = await getAllStokBuku();
+            if (bukuResult.success) {
+                setBukuData(bukuResult.data);
+            }
+
+            setIsLoading(false);
+        };
+
+        fetchData();
+    }, []);
+
+    // Helper: cek apakah peminjaman terlambat
+    const isTerlambat = (item) => {
+        if (item.status === 'Kembali') return false;
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const jatuhTempo = new Date(item.tglKembali);
+        jatuhTempo.setHours(0, 0, 0, 0);
+        return today > jatuhTempo;
+    };
 
     // Hitung statistik peminjaman
     const statsPeminjaman = {
         dipinjam: peminjamanData.filter(p => p.status === 'Dipinjam').length,
-        terlambat: peminjamanData.filter(p => p.status === 'Terlambat').length,
+        terlambat: peminjamanData.filter(p => p.status === 'Dipinjam' && isTerlambat(p)).length,
         kembali: peminjamanData.filter(p => p.status === 'Kembali').length,
         total: peminjamanData.length
     };
@@ -46,9 +74,9 @@ const Dashboard = () => {
     // Hitung statistik stok buku
     const statsStok = {
         total: bukuData.length,
-        tersedia: bukuData.filter(b => b.stok > 0).length,
-        habis: bukuData.filter(b => b.stok === 0).length,
-        totalBuku: bukuData.reduce((acc, b) => acc + b.stok, 0)
+        tersedia: bukuData.filter(b => b.stok_tersedia > 0).length,
+        habis: bukuData.filter(b => b.stok_tersedia === 0).length,
+        totalBuku: bukuData.reduce((acc, b) => acc + (b.stok_total || 0), 0)
     };
 
     return (
@@ -81,6 +109,7 @@ const Dashboard = () => {
                 <h3 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
                     <BookOpen size={20} className="text-blue-600" />
                     Statistik Peminjaman
+                    {isLoading && <span className="text-xs text-gray-400 font-normal">(Memuat...)</span>}
                 </h3>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                     <StatCard

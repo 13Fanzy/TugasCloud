@@ -1,18 +1,23 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Search, Clock, AlertTriangle, BookCheck, BookOpen, RefreshCw } from 'lucide-react';
+import { Plus, Search, Clock, AlertTriangle, BookCheck, BookOpen, RefreshCw, Filter } from 'lucide-react';
 import { toast } from 'sonner';
 import PeminjamanModal from '../components/PeminjamanModal';
 import PeminjamanDetailModal from '../components/PeminjamanDetailModal';
-import { getAllPeminjaman, addPeminjaman } from '../lib/peminjamanService';
+import { getAllPeminjaman, addPeminjaman, updateStatusPeminjaman } from '../lib/peminjamanService';
+import { kurangiStokTersedia, tambahStokTersedia } from '../lib/stokBukuService';
+import { useAuth } from '../context/AuthContext';
 
 const Peminjaman = () => {
     const [searchTerm, setSearchTerm] = useState('');
+    const [statusFilter, setStatusFilter] = useState('Semua');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isDetailOpen, setIsDetailOpen] = useState(false);
     const [selectedPeminjaman, setSelectedPeminjaman] = useState(null);
     const [peminjamanData, setPeminjamanData] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isSubmitting, setIsSubmitting] = useState(false);
+
+    const { user } = useAuth();
 
     // Fetch data from Firebase
     const fetchPeminjaman = async () => {
@@ -36,16 +41,73 @@ const Peminjaman = () => {
     // Handle submit dari modal
     const handleAddPeminjaman = async (data) => {
         setIsSubmitting(true);
+
+        // Kurangi stok buku terlebih dahulu
+        if (data.kode_buku) {
+            const stokResult = await kurangiStokTersedia(data.kode_buku, user?.email);
+            if (!stokResult.success) {
+                toast.error('Gagal memproses peminjaman', {
+                    description: stokResult.error
+                });
+                setIsSubmitting(false);
+                return;
+            }
+        }
+
+        // Tambahkan data peminjaman
         const result = await addPeminjaman(data);
 
         if (result.success) {
             toast.success('Berhasil!', {
-                description: 'Data peminjaman berhasil ditambahkan.'
+                description: 'Data peminjaman berhasil ditambahkan dan stok buku telah dikurangi.'
             });
             fetchPeminjaman(); // Refresh data
             setIsModalOpen(false);
         } else {
+            // Jika gagal menambah peminjaman, kembalikan stok
+            if (data.kode_buku) {
+                await tambahStokTersedia(data.kode_buku, user?.email);
+            }
             toast.error('Gagal menambahkan data', {
+                description: result.error
+            });
+        }
+        setIsSubmitting(false);
+    };
+
+    // Handle pengembalian buku
+    const handleKembalikanBuku = async (peminjaman) => {
+        setIsSubmitting(true);
+
+        // Tambah stok buku
+        if (peminjaman.kode_buku) {
+            const stokResult = await tambahStokTersedia(peminjaman.kode_buku, user?.email);
+            if (!stokResult.success) {
+                toast.error('Gagal memproses pengembalian', {
+                    description: stokResult.error
+                });
+                setIsSubmitting(false);
+                return;
+            }
+        }
+
+        // Update status peminjaman ke 'Kembali'
+        const today = new Date().toISOString().split('T')[0];
+        const result = await updateStatusPeminjaman(peminjaman.id, 'Kembali', today);
+
+        if (result.success) {
+            toast.success('Berhasil!', {
+                description: 'Buku telah dikembalikan dan stok telah ditambahkan.'
+            });
+            fetchPeminjaman(); // Refresh data
+            setIsDetailOpen(false);
+            setSelectedPeminjaman(null);
+        } else {
+            // Jika gagal update status, kurangi stok lagi
+            if (peminjaman.kode_buku) {
+                await kurangiStokTersedia(peminjaman.kode_buku, user?.email);
+            }
+            toast.error('Gagal memproses pengembalian', {
                 description: result.error
             });
         }
@@ -62,19 +124,61 @@ const Peminjaman = () => {
         return `${diffDays} Hari`;
     };
 
+    // Helper: cek apakah peminjaman terlambat (untuk tampilan)
+    const isTerlambat = (item) => {
+        if (item.status === 'Kembali') return false;
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const jatuhTempo = new Date(item.tglKembali);
+        jatuhTempo.setHours(0, 0, 0, 0);
+        return today > jatuhTempo;
+    };
+
+    // Helper: dapatkan status tampilan (bisa berbeda dari status database)
+    const getDisplayStatus = (item) => {
+        if (item.status === 'Kembali') return 'Kembali';
+        if (isTerlambat(item)) return 'Terlambat';
+        return 'Dipinjam';
+    };
+
     // Hitung statistik rekap status
+    // dipinjam = semua yang statusnya Dipinjam (termasuk yang terlambat)
+    // terlambat = yang statusnya Dipinjam DAN sudah lewat jatuh tempo
     const statsRekap = {
         total: peminjamanData.length,
         dipinjam: peminjamanData.filter(p => p.status === 'Dipinjam').length,
-        terlambat: peminjamanData.filter(p => p.status === 'Terlambat').length,
+        terlambat: peminjamanData.filter(p => p.status === 'Dipinjam' && isTerlambat(p)).length,
         kembali: peminjamanData.filter(p => p.status === 'Kembali').length,
     };
 
-    // Filter data berdasarkan pencarian
-    const filteredData = peminjamanData.filter(item =>
-        item.peminjam?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        item.judul?.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+    // Fungsi untuk mendapatkan warna badge status
+    const getStatusStyle = (displayStatus) => {
+        switch (displayStatus) {
+            case 'Dipinjam':
+                return 'bg-yellow-50 text-yellow-700 border-yellow-200';
+            case 'Terlambat':
+                return 'bg-red-50 text-red-700 border-red-200';
+            case 'Kembali':
+                return 'bg-green-50 text-green-700 border-green-200';
+            default:
+                return 'bg-gray-50 text-gray-700 border-gray-200';
+        }
+    };
+
+    // Filter data berdasarkan pencarian dan status
+    const filteredData = peminjamanData.filter(item => {
+        // Filter berdasarkan pencarian
+        const matchSearch =
+            item.peminjam?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+            item.judul?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+            item.kode_buku?.toLowerCase().includes(searchTerm.toLowerCase());
+
+        // Filter berdasarkan status
+        if (statusFilter === 'Semua') return matchSearch;
+
+        const displayStatus = getDisplayStatus(item);
+        return matchSearch && displayStatus === statusFilter;
+    });
 
     return (
         <>
@@ -137,15 +241,32 @@ const Peminjaman = () => {
             <div className="border border-gray-200 rounded-lg bg-white overflow-hidden shadow-sm">
                 <div className="p-4 border-b border-gray-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-gray-50/50">
                     <h3 className="font-semibold text-gray-700">Daftar Peminjaman</h3>
-                    <div className="relative w-full sm:w-auto">
-                        <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
-                        <input
-                            type="text"
-                            placeholder="Cari peminjam atau judul..."
-                            value={searchTerm}
-                            onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full sm:w-64 pl-9 pr-4 py-2 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                        />
+                    <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+                        {/* Filter Status */}
+                        <div className="relative">
+                            <Filter className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+                            <select
+                                value={statusFilter}
+                                onChange={(e) => setStatusFilter(e.target.value)}
+                                className="w-full sm:w-40 pl-9 pr-4 py-2 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white appearance-none cursor-pointer"
+                            >
+                                <option value="Semua">Semua Status</option>
+                                <option value="Dipinjam">Dipinjam</option>
+                                <option value="Terlambat">Terlambat</option>
+                                <option value="Kembali">Kembali</option>
+                            </select>
+                        </div>
+                        {/* Search */}
+                        <div className="relative w-full sm:w-auto">
+                            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+                            <input
+                                type="text"
+                                placeholder="Cari peminjam atau judul..."
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                                className="w-full sm:w-64 pl-9 pr-4 py-2 border border-gray-200 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            />
+                        </div>
                     </div>
                 </div>
 
@@ -182,19 +303,25 @@ const Peminjaman = () => {
                                                 setIsDetailOpen(true);
                                             }}
                                         >
-                                            <td className="px-6 py-4 font-medium text-gray-900">{item.judul}</td>
+                                            <td className="px-6 py-4">
+                                                <div>
+                                                    <p className="font-medium text-gray-900">{item.judul}</p>
+                                                    {item.kode_buku && <p className="text-xs text-gray-500">Kode: {item.kode_buku}</p>}
+                                                </div>
+                                            </td>
                                             <td className="px-6 py-4">{item.peminjam}</td>
                                             <td className="px-6 py-4">{item.tgl}</td>
                                             <td className="px-6 py-4">{item.tglKembali}</td>
                                             <td className="px-6 py-4 text-gray-500">{hitungDurasi(item.tgl, item.tglKembali)}</td>
                                             <td className="px-6 py-4 text-gray-500">{item.jaminan}</td>
-                                            <td className="px-6 py-4 text-gray-500">{item.status === 'Kembali' ? (item.tglDikembalikan || item.tglKembali) : '-'}</td>
+                                            <td className="px-6 py-4 text-gray-500">
+                                                {item.status === 'Kembali'
+                                                    ? (item.tglDikembalikan || '-')
+                                                    : '-'}
+                                            </td>
                                             <td className="px-6 py-4">
-                                                <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium border ${item.status === 'Dipinjam' ? 'bg-yellow-50 text-yellow-700 border-yellow-200' :
-                                                    item.status === 'Terlambat' ? 'bg-red-50 text-red-700 border-red-200' :
-                                                        'bg-green-50 text-green-700 border-green-200'
-                                                    }`}>
-                                                    {item.status}
+                                                <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium border ${getStatusStyle(getDisplayStatus(item))}`}>
+                                                    {getDisplayStatus(item)}
                                                 </span>
                                             </td>
                                         </tr>
@@ -228,6 +355,8 @@ const Peminjaman = () => {
                     setSelectedPeminjaman(null);
                 }}
                 data={selectedPeminjaman}
+                onKembalikan={handleKembalikanBuku}
+                isSubmitting={isSubmitting}
             />
         </>
     );
