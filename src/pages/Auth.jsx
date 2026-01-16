@@ -58,6 +58,9 @@ const Auth = () => {
 
         try {
             if (view === 'login') {
+                // Clear any stale token data before login attempt
+                localStorage.removeItem('tokenExpiry');
+                localStorage.removeItem('authToken');
                 // Login
                 await loginUser(email, password);
                 navigate('/');
