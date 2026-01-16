@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, Mail, Lock, ArrowLeft, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { loginUser, registerUser, resetPassword } from '../lib/firebase';
+import { useAuth } from '../context/AuthContext';
 
 const Auth = () => {
     const [view, setView] = useState('login'); // 'login', 'register', 'forgot'
@@ -14,6 +15,14 @@ const Auth = () => {
     const [error, setError] = useState('');
     const [successMessage, setSuccessMessage] = useState('');
     const navigate = useNavigate();
+    const { user, loading, isTokenExpired } = useAuth();
+
+    // Auto-redirect if user is already authenticated
+    useEffect(() => {
+        if (!loading && user && !isTokenExpired()) {
+            navigate('/', { replace: true });
+        }
+    }, [user, loading, isTokenExpired, navigate]);
 
     // Reset form when switching views
     const switchView = (newView) => {
@@ -212,7 +221,7 @@ const Auth = () => {
                     )}
 
                     {/* Forgot Password Link */}
-                    {view === 'login' && (
+                    {/* {view === 'login' && (
                         <div className="flex justify-end">
                             <button
                                 type="button"
@@ -222,7 +231,7 @@ const Auth = () => {
                                 Lupa Password?
                             </button>
                         </div>
-                    )}
+                    )} */}
 
                     {/* Action Button */}
                     <button
