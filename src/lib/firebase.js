@@ -11,8 +11,10 @@ import {
 } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
+//  Import module Messaging
+import { getMessaging, getToken, onMessage } from "firebase/messaging";
+
 // Your web app's Firebase configuration
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
     apiKey: "AIzaSyAfFsGrBQx6SpD2F5ZsDoVIKSuBesOw0eo",
     authDomain: "pinjam-buku-app.firebaseapp.com",
@@ -28,6 +30,9 @@ const app = initializeApp(firebaseConfig);
 const analytics = getAnalytics(app);
 const auth = getAuth(app);
 const db = getFirestore(app);
+
+// Inisialisasi Messaging
+const messaging = getMessaging(app);
 
 // Auth functions
 export const loginUser = (email, password) => {
@@ -46,5 +51,24 @@ export const logoutUser = () => {
     return signOut(auth);
 };
 
-// Export instances
-export { app, auth, db, onAuthStateChanged };
+//  Fungsi meminta izin Notifikasi & Ambil Token
+export const requestNotificationPermission = async () => {
+    try {
+        const permission = await Notification.requestPermission();
+        if (permission === "granted") {
+            const token = await getToken(messaging, {
+                vapidKey: "BMVLtn-R511wcdYMooNlr_iRNil11XzN3LAL4j8XN8oIeJmiWDOjEA3jeBzsHK5NvC6cNhf-URfsI5aOoyE6LMA"
+            });
+            console.log("FCM Token Anda:", token);
+            return token;
+        } else {
+            console.log("Izin notifikasi ditolak.");
+            return null;
+        }
+    } catch (error) {
+        console.error("Error mendapatkan token:", error);
+        return null;
+    }
+};
+
+export { app, auth, db, messaging, onMessage, onAuthStateChanged };

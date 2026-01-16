@@ -6,6 +6,7 @@ import PeminjamanDetailModal from '../components/PeminjamanDetailModal';
 import { getAllPeminjaman, addPeminjaman, updateStatusPeminjaman } from '../lib/peminjamanService';
 import { kurangiStokTersedia, tambahStokTersedia } from '../lib/stokBukuService';
 import { useAuth } from '../context/AuthContext';
+import { requestNotificationPermission, messaging, onMessage } from '../lib/firebase';
 
 const Peminjaman = () => {
     const [searchTerm, setSearchTerm] = useState('');
@@ -38,6 +39,24 @@ const Peminjaman = () => {
         fetchPeminjaman();
     }, []);
 
+    // Setup FCM
+    // Agar notifikasi muncul sebagai Toast ketika aplikasi sedang dibuka
+    useEffect(() => {
+        // Cek apakah messaging sudah terinisialisasi (untuk menghindari error di environment tertentu)
+        if (messaging) {
+            const unsubscribe = onMessage(messaging, (payload) => {
+                console.log('Notifikasi masuk (Foreground):', payload);
+                // Tampilkan notifikasi menggunakan Toast Sonner
+                toast.success(`🔔 ${payload.notification.title}`, {
+                    description: payload.notification.body,
+                    duration: 5000, // Tampil selama 5 detik
+                });
+            });
+
+            return () => unsubscribe();
+        }
+    }, []);
+
     // Handle submit dari modal
     const handleAddPeminjaman = async (data) => {
         setIsSubmitting(true);
@@ -58,9 +77,27 @@ const Peminjaman = () => {
         const result = await addPeminjaman(data);
 
         if (result.success) {
-            toast.success('Berhasil!', {
-                description: 'Data peminjaman berhasil ditambahkan dan stok buku telah dikurangi.'
-            });
+            // Panggil ini SETELAH data berhasil disimpan
+            try {
+                const token = await requestNotificationPermission();
+                if (token) {
+                    console.log("FCM Token:", token);
+                    toast.success('Berhasil & Notifikasi Aktif!', {
+                        description: 'Data disimpan dan notifikasi telah diaktifkan.'
+                    });
+                } else {
+                    toast.success('Berhasil!', {
+                        description: 'Data peminjaman berhasil ditambahkan.'
+                    });
+                }
+            } catch (err) {
+                console.error("Gagal request permission:", err);
+                // Tetap anggap sukses simpan data meski notifikasi gagal
+                toast.success('Berhasil!', {
+                    description: 'Data peminjaman berhasil ditambahkan.'
+                });
+            }
+
             fetchPeminjaman(); // Refresh data
             setIsModalOpen(false);
         } else {
